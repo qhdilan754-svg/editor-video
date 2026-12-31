@@ -1,0 +1,32 @@
+name: Build APK
+on:
+  push: { branches: [main] }
+  pull_request:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      B64: ${{ secrets.KEYSTORE_BASE64 }}
+      P1: ${{ secrets.KEYSTORE_PASSWORD }}
+      AL: ${{ secrets.KEY_ALIAS }}
+      P2: ${{ secrets.KEY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.13' }
+      - name: Keystore
+        run: |
+          KS="$RUNNER_TEMP/app.jks"
+          if [ -n "$B64" ] && [ -n "$P1" ] && [ -n "$AL" ] && [ -n "$P2" ]; then
+            echo "$B64" | base64 -d > "$KS"
+          else
+            P1=android123; P2=android123; AL=temp
+            keytool -genkeypair -keystore "$KS" -storepass $P1 -keypass $P2 -alias $AL -keyalg RSA -validity 30 -dname CN=CI
+          fi
+          { echo "KS_FILE=$KS"; echo "KS_PASS=$P1"; echo "KS_ALIAS=$AL"; echo "KS_KEY_PASS=$P2"; } >> "$GITHUB_ENV"
+      - run: gradle lintDebug assembleDebug assembleRelease --stacktrace
+      - uses: actions/upload-artifact@v4
+        with: { name: apks, path: app/build/outputs/apk/**/*.apk }
